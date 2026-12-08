@@ -1,104 +1,79 @@
-# TaskFlow API
+# TaskFlow API — Etapa 3: DevSecOps e Observabilidade
 
-Projeto da disciplina **Integração DevOps** — Ciência da Computação 2026/2 (Prof. Danilo Silva).
+## Arquitetura
+- API FastAPI na porta 8000 e PostgreSQL 16.
+- GitHub Actions executa Pytest em Python 3.11 e 3.12.
+- Bandit realiza SAST; pip-audit verifica dependências; Trivy verifica repositório e imagem Docker.
+- Prometheus coleta métricas HTTP em `/metrics`; Grafana exibe tráfego, latência p95, erros 5xx e memória do processo.
+- Middleware gera logs JSON com timestamp, rota, status, duração e request ID.
 
-API simples de gerenciamento de tarefas (to-do list), construída em **Python + FastAPI**,
-usada como base para evoluir através das três fases da disciplina (CI → IaC/CD → DevSecOps/Observabilidade).
-
-## Stack
-
-- **Linguagem:** Python 3.11+
-- **Framework:** FastAPI
-- **ORM / Banco de dados:** SQLAlchemy + SQLite (fase 1) → PostgreSQL via Docker Compose (fase 2)
-- **Testes:** Pytest + FastAPI TestClient
-- **CI:** GitHub Actions
-
-## Como rodar localmente
-
+## Execução local
+Requisitos: Docker Desktop e Docker Compose.
 ```bash
-python -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-uvicorn app.main:app --reload
+docker compose up --build -d
+docker compose ps
 ```
+- API/Health: http://localhost:8000/health
+- Swagger: http://localhost:8000/docs
+- Métricas: http://localhost:8000/metrics
+- Prometheus: http://localhost:9090
+- Grafana: http://localhost:3000 (admin/admin, apenas demonstração local).
 
-A aplicação sobe em `http://127.0.0.1:8000`.
-A interface de interação (Swagger UI, gerada automaticamente pelo FastAPI) fica em:
-
-```
-http://127.0.0.1:8000/docs
-```
-
-## Como rodar os testes
-
+Gere tráfego:
 ```bash
-pytest tests/ -v
+curl http://localhost:8000/health
+curl http://localhost:8000/tasks
+curl -X POST http://localhost:8000/tasks -H "Content-Type: application/json" -d '{"title":"Tarefa de demonstração","priority":"high"}'
+```
+Logs: `docker compose logs -f api`.
+
+## Pipeline DevSecOps
+Arquivo `.github/workflows/ci.yml`: Pytest em duas versões de Python, Bandit (SAST), pip-audit, Trivy no filesystem, build Docker e Trivy na imagem. Scans falham em achados HIGH/CRITICAL; investigue e corrija os alertas em vez de ignorá-los.
+
+## Diagrama
+```mermaid
+flowchart TD
+ A[Commit ou Pull Request] --> B[Checkout]
+ B --> C[Testes Pytest]
+ B --> D[SAST Bandit]
+ B --> E[pip-audit]
+ B --> F[Trivy filesystem]
+ C --> G{Aprovado?}
+ D --> G
+ E --> G
+ F --> G
+ G -->|Sim| H[Build Docker]
+ G -->|Não| I[Corrigir alertas]
+ H --> J[Trivy imagem]
+ J --> K[Imagem validada]
+ K --> L[Deploy / homologação]
+ L --> M[Prometheus]
+ M --> N[Grafana]
 ```
 
-## Endpoints principais
+## Riscos
+| Risco | Impacto | Mitigação |
+|---|---|---|
+| Dependência vulnerável | Alto | pip-audit e atualização controlada |
+| Código inseguro | Alto | Bandit e revisão |
+| Imagem vulnerável | Alto | Trivy e rebuild corrigido |
+| API indisponível | Alto | Testes, health check e logs |
+| Latência/erros | Médio/alto | Prometheus e Grafana |
+| Credenciais expostas | Alto | GitHub Secrets e `.env` fora do Git |
+| Deploy defeituoso | Alto | Smoke test e rollback |
 
-| Método | Rota           | Descrição                  |
-|--------|----------------|-----------------------------|
-| GET    | /health        | Health check (usado no CI)  |
-| POST   | /tasks         | Cria uma tarefa             |
-| GET    | /tasks         | Lista tarefas               |
-| GET    | /tasks/{id}    | Busca uma tarefa por id     |
-| PATCH  | /tasks/{id}    | Atualiza uma tarefa         |
-| DELETE | /tasks/{id}    | Remove uma tarefa           |
+## Live demo
+1. Altere um comentário ou descrição no código.
+2. `git add .`
+3. `git commit -m "feat(devsecops): adiciona seguranca e observabilidade"`
+4. `git push origin main`
+5. GitHub > Actions: mostre testes e scanners.
+6. Abra Grafana e gere requisições para popular os gráficos.
+7. Mostre logs com `docker compose logs -f api`.
 
-## Estratégia de branching (Trunk-Based Development)
+## Encerrar
+`docker compose down`
+Para apagar volumes e dados: `docker compose down -v`.
 
-- `main`: branch principal, sempre estável e protegida (build/CI verde obrigatório para merge).
-- Desenvolvimento em branches de curta duração a partir da `main`, no padrão:
-  - `feature/<nome-curto>` — novas funcionalidades
-  - `fix/<nome-curto>` — correções de bugs
-  - `chore/<nome-curto>` — tarefas de manutenção (deps, configs, docs)
-- Pull Requests obrigatórios para integrar na `main`; nenhum push direto é permitido.
-- Regras de proteção configuradas na `main` (GitHub → Settings → Branches):
-  - Exigir Pull Request antes de merge.
-  - Exigir que os checks de CI passem antes de habilitar o merge.
-  - Exigir pelo menos 1 aprovação de revisão (quando o grupo tiver mais de 1 integrante ativo).
-  - Proibir force-push e deleção da branch.
-
-## Padrão de commits
-
-Utilizamos o padrão **Conventional Commits**:
-
-```
-<tipo>(<escopo opcional>): <descrição curta>
-
-Exemplos:
-feat(tasks): adiciona endpoint de atualização parcial de tarefa
-fix(api): corrige status code de tarefa não encontrada
-test(tasks): adiciona testes de integração do CRUD
-chore(ci): configura pipeline do GitHub Actions
-docs(readme): documenta estratégia de branching
-```
-
-Tipos usados: `feat`, `fix`, `test`, `chore`, `docs`, `refactor`.
-
-## Divisão de papéis do grupo
-
-| Papel                        | Responsabilidades principais                                   |
-|-------------------------------|------------------------------------------------------------------|
-| Desenvolvedor(a)               | Implementação das funcionalidades (endpoints, regras de negócio) |
-| Qualidade                      | Escrita e manutenção dos testes automatizados, revisão de PRs    |
-| Operações / Infraestrutura     | Pipeline de CI/CD, containerização, observabilidade (fases 2 e 3)|
-
-## Pipeline de CI (GitHub Actions)
-
-Definido em `.github/workflows/ci.yml`. É executado automaticamente a cada `push` ou
-`pull_request` direcionado à branch `main`, e realiza:
-
-1. Checkout do código.
-2. Setup do Python (matriz de versões 3.11 e 3.12).
-3. Instalação das dependências (`requirements.txt`).
-4. Execução da suíte de testes automatizados (`pytest`).
-5. Publicação do relatório de testes como artefato do workflow.
-
-## Roadmap das próximas fases
-
-- **Fase 2 (A2):** Dockerfile, docker-compose com PostgreSQL, pipeline de CD publicando
-  imagem em um Container Registry, gestão de segredos via CI/CD e versionamento semântico.
-- **Fase 3 (A3):** SAST (SonarQube/Trivy), observabilidade com métricas/logs e dashboard
-  no Grafana, documentação técnica final e live demo do pipeline completo.
+## Observações
+O CD existente depende de secrets, ambiente e registry GHCR configurados; o Compose local não publica imagem no GHCR. O painel de memória mede o processo da API, não o host inteiro.
