@@ -1,104 +1,102 @@
-# TaskFlow API
+# TaskFlow API — Etapa 3: DevSecOps e Observabilidade
 
-Projeto da disciplina **Integração DevOps** — Ciência da Computação 2026/2 (Prof. Danilo Silva).
+> Itens marcados com «PREENCHER» dependem de algo que só o grupo sabe (print, nome de painel, incidente). Confira e ajuste antes de entregar.
 
-API simples de gerenciamento de tarefas (to-do list), construída em **Python + FastAPI**,
-usada como base para evoluir através das três fases da disciplina (CI → IaC/CD → DevSecOps/Observabilidade).
+## Arquitetura
 
-## Stack
+- API FastAPI na porta 8000 e PostgreSQL 16.
+- GitHub Actions executa Pytest em Python 3.11 e 3.12.
+- Bandit realiza SAST; pip-audit verifica dependências; Trivy verifica repositório e imagem Docker.
+- Prometheus coleta métricas HTTP em `/metrics`; Grafana exibe tráfego, latência p95, erros 5xx e memória do processo.
+- Middleware gera logs JSON com timestamp, rota, status, duração e request ID.
 
-- **Linguagem:** Python 3.11+
-- **Framework:** FastAPI
-- **ORM / Banco de dados:** SQLAlchemy + SQLite (fase 1) → PostgreSQL via Docker Compose (fase 2)
-- **Testes:** Pytest + FastAPI TestClient
-- **CI:** GitHub Actions
+```mermaid
+flowchart LR
+    U[Cliente] --> A[API FastAPI :8000]
+    A --> D[(PostgreSQL 16)]
+    A -- /metrics --> P[Prometheus :9090]
+    A -- logs JSON --> S[stdout do contêiner]
+    P --> G[Grafana :3000]
+```
 
-## Como rodar localmente
+## Execução local
+
+Requisitos: Docker Desktop e Docker Compose.
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-uvicorn app.main:app --reload
+docker compose up --build -d
+docker compose ps
 ```
 
-A aplicação sobe em `http://127.0.0.1:8000`.
-A interface de interação (Swagger UI, gerada automaticamente pelo FastAPI) fica em:
+- API/Health: http://localhost:8000/health
+- Swagger: http://localhost:8000/docs
+- Métricas: http://localhost:8000/metrics
+- Prometheus: http://localhost:9090
+- Grafana: http://localhost:3000 (admin/admin, apenas demonstração local)
 
-```
-http://127.0.0.1:8000/docs
-```
+Para encerrar: `docker compose down`.
 
-## Como rodar os testes
+## Gere tráfego
+
+Para o dashboard ganhar dados, chame a API várias vezes e provoque um erro de propósito:
 
 ```bash
-pytest tests/ -v
+for i in $(seq 1 50); do curl -s http://localhost:8000/tasks > /dev/null; done
+curl -s http://localhost:8000/tasks/999999
 ```
 
-## Endpoints principais
+No Windows (PowerShell): `1..50 | % { Invoke-WebRequest http://localhost:8000/tasks | Out-Null }`
 
-| Método | Rota           | Descrição                  |
-|--------|----------------|-----------------------------|
-| GET    | /health        | Health check (usado no CI)  |
-| POST   | /tasks         | Cria uma tarefa             |
-| GET    | /tasks         | Lista tarefas               |
-| GET    | /tasks/{id}    | Busca uma tarefa por id     |
-| PATCH  | /tasks/{id}    | Atualiza uma tarefa         |
-| DELETE | /tasks/{id}    | Remove uma tarefa           |
+## Pipeline CI/CD
 
-## Estratégia de branching (Trunk-Based Development)
+Definido em `.github/workflows/`, roda a cada `push` ou `pull_request` para a `main`.
 
-- `main`: branch principal, sempre estável e protegida (build/CI verde obrigatório para merge).
-- Desenvolvimento em branches de curta duração a partir da `main`, no padrão:
-  - `feature/<nome-curto>` — novas funcionalidades
-  - `fix/<nome-curto>` — correções de bugs
-  - `chore/<nome-curto>` — tarefas de manutenção (deps, configs, docs)
-- Pull Requests obrigatórios para integrar na `main`; nenhum push direto é permitido.
-- Regras de proteção configuradas na `main` (GitHub → Settings → Branches):
-  - Exigir Pull Request antes de merge.
-  - Exigir que os checks de CI passem antes de habilitar o merge.
-  - Exigir pelo menos 1 aprovação de revisão (quando o grupo tiver mais de 1 integrante ativo).
-  - Proibir force-push e deleção da branch.
-
-## Padrão de commits
-
-Utilizamos o padrão **Conventional Commits**:
-
-```
-<tipo>(<escopo opcional>): <descrição curta>
-
-Exemplos:
-feat(tasks): adiciona endpoint de atualização parcial de tarefa
-fix(api): corrige status code de tarefa não encontrada
-test(tasks): adiciona testes de integração do CRUD
-chore(ci): configura pipeline do GitHub Actions
-docs(readme): documenta estratégia de branching
+```mermaid
+flowchart LR
+    C[Commit / PR] --> T[Pytest 3.11 e 3.12]
+    T --> S[Bandit - SAST]
+    S --> V[pip-audit + Trivy]
+    V --> B[Build da imagem Docker]
+    B --> D[Deploy]
+    D --> G[Dados no Grafana]
 ```
 
-Tipos usados: `feat`, `fix`, `test`, `chore`, `docs`, `refactor`.
+## Segurança
 
-## Divisão de papéis do grupo
+| Verificação | Ferramenta | O que analisa | Falha o pipeline quando... |
+|---|---|---|---|
+| SAST | Bandit | Código Python: padrões inseguros (senhas fixas, uso perigoso de funções) | «PREENCHER: ex. severidade HIGH» |
+| Dependências | pip-audit | Bibliotecas do `requirements.txt` com CVEs conhecidas | «PREENCHER: ex. qualquer vulnerabilidade» |
+| Repositório e imagem | Trivy | Arquivos do repo e pacotes da imagem Docker | «PREENCHER: ex. HIGH/CRITICAL» |
 
-| Papel                        | Responsabilidades principais                                   |
-|-------------------------------|------------------------------------------------------------------|
-| Desenvolvedor(a)               | Implementação das funcionalidades (endpoints, regras de negócio) |
-| Qualidade                      | Escrita e manutenção dos testes automatizados, revisão de PRs    |
-| Operações / Infraestrutura     | Pipeline de CI/CD, containerização, observabilidade (fases 2 e 3)|
+- Segredos ficam em GitHub Secrets; `.env.example` documenta as variáveis sem valores reais.
+- Achado real do scan e como foi tratado: «PREENCHER, com print do relatório».
 
-## Pipeline de CI (GitHub Actions)
+## Observabilidade
 
-Definido em `.github/workflows/ci.yml`. É executado automaticamente a cada `push` ou
-`pull_request` direcionado à branch `main`, e realiza:
+| Painel no Grafana | Indicador | Como interpretar |
+|---|---|---|
+| Tráfego | Requisições por segundo | Mostra o volume de uso e picos |
+| Latência | p95 do tempo de resposta | Valor subindo indica lentidão |
+| Erros | Taxa de respostas 5xx | Aumento persistente indica falha na aplicação |
+| Recursos | Memória do processo | Uso crescente indica risco de queda |
 
-1. Checkout do código.
-2. Setup do Python (matriz de versões 3.11 e 3.12).
-3. Instalação das dependências (`requirements.txt`).
-4. Execução da suíte de testes automatizados (`pytest`).
-5. Publicação do relatório de testes como artefato do workflow.
+- Logs: um JSON por requisição; consulte com `docker compose logs api`.
+- Prints do dashboard: «PREENCHER».
 
-## Roadmap das próximas fases
+## Análise de riscos
 
-- **Fase 2 (A2):** Dockerfile, docker-compose com PostgreSQL, pipeline de CD publicando
-  imagem em um Container Registry, gestão de segredos via CI/CD e versionamento semântico.
-- **Fase 3 (A3):** SAST (SonarQube/Trivy), observabilidade com métricas/logs e dashboard
-  no Grafana, documentação técnica final e live demo do pipeline completo.
+| Risco | Impacto | Mitigação |
+|---|---|---|
+| Dependência com vulnerabilidade conhecida | Alto | pip-audit e Trivy no pipeline |
+| Vazamento de segredos | Alto | GitHub Secrets, `.gitignore`, `.env.example` |
+| Deploy com código quebrado | Alto | Testes obrigatórios, branch protegida, [ROLLBACK.md](./ROLLBACK.md) |
+| Falha sem ninguém perceber | Médio | Dashboard de erros 5xx e latência |
+
+## Post-mortem simplificado
+
+- **Incidente:** «PREENCHER: real ou simulado»
+- **Detecção:** «PREENCHER: dashboard, pipeline ou scan»
+- **Causa raiz:** «PREENCHER»
+- **Correção:** «PREENCHER»
+- **Prevenção:** «PREENCHER»
